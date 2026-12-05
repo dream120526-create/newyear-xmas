@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="跨年 · 点阵粒子倒计时">
+<title>跨年 · Happy New Year</title>
+<style>
+:root{
+  --bg:#05070d;
+  --surface:rgba(14,20,34,.72);
+  --surface-2:rgba(20,28,46,.9);
+  --line:rgba(160,200,255,.14);
+  --line-strong:rgba(160,200,255,.26);
+  --ink:#e9eefb;
+  --ink-2:rgba(233,238,251,.62);
+  --ink-3:rgba(233,238,251,.36);
+  --accent:#6fe3ff;
+  --r-sm:8px; --r-md:12px; --r-lg:16px;
+  --in:240ms; --out:180ms;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:
+    radial-gradient(120% 90% at 50% 8%, #0b1220 0%, #060a12 45%, #04060b 100%);
+  color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none;
+}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#rain{z-index:1}
+#floor{z-index:2}
+#fx{z-index:3;touch-action:none}
+
+/* ---------- 壳层 ---------- */
+.shell{
+  position:fixed;inset:0;z-index:4;
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+  padding:20px 24px calc(20px + env(safe-area-inset-bottom));
+  pointer-events:none;
+}
+.shell > *{pointer-events:none}
+.shell a, .shell button, .shell .panel, .shell .panel *{pointer-events:auto}
+
+.topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.topbar > div:first-child{min-width:0}
+.topbar .state{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.label{
+  font-size:11px;line-height:1.6;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-3);font-weight:600;
+}
+.year{font-size:11px;letter-spacing:.28em;color:var(--ink-2);margin-bottom:4px}
+.state{font-size:13px;line-height:1.7;color:var(--ink-2);letter-spacing:.06em}
+
+/* 导航：两页胶囊 */
+.nav{display:flex;flex:0 0 auto;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--line);
+  background:rgba(10,16,28,.5);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.nav a{
+  display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;
+  font-size:13px;letter-spacing:.08em;color:var(--ink-2);text-decoration:none;
+  transition:color var(--out) var(--ease), background-color var(--out) var(--ease);
+}
+.nav a:hover{color:var(--ink)}
+.nav a[aria-current="page"]{background:rgba(111,227,255,.12);color:var(--ink)}
+.nav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 底部信息 */
+.base{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-right:72px}
+.clock{display:flex;flex-direction:column;gap:8px}
+.clock .cap{font-size:11px;letter-spacing:.22em;color:var(--ink-3);text-transform:uppercase;font-weight:600}
+.countdown{
+  display:flex;align-items:baseline;gap:10px;
+  font-size:20px;line-height:1.2;font-weight:600;
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+  color:var(--ink);
+}
+.countdown .unit{font-size:11px;letter-spacing:.18em;color:var(--ink-3);font-weight:600;text-transform:uppercase}
+.hint{font-size:13px;line-height:1.7;color:var(--ink-3);letter-spacing:.04em;text-align:right}
+.hint b{color:var(--ink-2);font-weight:600}
+
+/* ---------- 设置按钮 ---------- */
+.fab{
+  position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
+  z-index:6;
+  width:52px;height:52px;border-radius:16px;
+  display:grid;place-items:center;
+  color:var(--ink-2);
+  background:rgba(12,18,32,.62);
+  border:1px solid var(--line-strong);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  cursor:pointer;
+  transition:color var(--out) var(--ease), transform 120ms var(--ease), border-color var(--out) var(--ease);
+}
+.fab:hover{color:var(--ink);border-color:rgba(160,200,255,.4)}
+.fab:active{transform:scale(.96)}
+.fab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.fab svg{width:20px;height:20px;display:block}
+
+/* ---------- 面板：从按钮 origin 展开 ---------- */
+.panel{
+  position:fixed;
+  right:calc(20px + env(safe-area-inset-right));
+  bottom:calc(84px + env(safe-area-inset-bottom));
+  z-index:5;
+  width:300px;max-width:calc(100vw - 32px);
+  padding:16px;
+  border-radius:var(--r-lg);
+  background:var(--surface);
+  border:1px solid var(--line-strong);
+  backdrop-filter:blur(24px) saturate(140%);
+  -webkit-backdrop-filter:blur(24px) saturate(140%);
+  transform-origin:100% 100%;
+  opacity:0;transform:translateY(8px) scale(.94);
+  visibility:hidden;
+  transition:opacity var(--in) var(--ease), transform var(--in) var(--ease), visibility 0s linear var(--in);
+}
+.panel[data-open="true"]{
+  opacity:1;transform:none;visibility:visible;
+  transition:opacity var(--in) var(--ease), transform var(--in) var(--ease), visibility 0s;
+}
+.panel h2{
+  margin:0 0 12px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-3);font-weight:600;
+}
+.group + .group{margin-top:16px}
+.group-label{font-size:11px;letter-spacing:.16em;color:var(--ink-3);margin-bottom:8px;text-transform:uppercase;font-weight:600}
+.swatches{display:flex;gap:8px}
+.sw{
+  width:32px;height:32px;border-radius:var(--r-sm);border:1px solid rgba(255,255,255,.16);
+  cursor:pointer;padding:0;position:relative;
+  transition:transform 120ms var(--ease), box-shadow var(--out) var(--ease);
+}
+.sw:hover{transform:translateY(-1px)}
+.sw:active{transform:scale(.94)}
+.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--accent)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+.row label{font-size:13px;color:var(--ink-2)}
+.row output{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;letter-spacing:.06em}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;
+  width:100%;height:44px;background:transparent;cursor:pointer;margin:0;
+}
+input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:2px;background:rgba(160,200,255,.18)}
+input[type=range]::-moz-range-track{height:2px;border-radius:2px;background:rgba(160,200,255,.18)}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:999px;margin-top:-7px;
+  background:var(--ink);border:2px solid #0a1120;box-shadow:0 0 0 1px rgba(160,200,255,.4);
+}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:999px;background:var(--ink);border:2px solid #0a1120}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:999px}
+.btn-ghost{
+  min-height:44px;width:100%;margin-top:16px;
+  border-radius:var(--r-md);border:1px solid var(--line);
+  background:transparent;color:var(--ink-2);font-size:13px;letter-spacing:.06em;
+  cursor:pointer;font-family:inherit;
+  transition:background-color var(--out) var(--ease), color var(--out) var(--ease);
+}
+.btn-ghost:hover{background:rgba(160,200,255,.06);color:var(--ink)}
+.btn-ghost:active{transform:scale(.99)}
+.btn-ghost:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.noscript{position:fixed;inset:0;display:grid;place-items:center;font-size:13px;color:var(--ink-2);z-index:9}
+
+@media (max-width:600px){
+  .shell{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  .nav a{padding:0 12px;font-size:12px}
+  .countdown{font-size:17px;gap:8px}
+  .hint{display:none}
+  .fab{width:48px;height:48px;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom))}
+  .panel{right:calc(16px + env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));padding:14px}
+}
+@media (prefers-reduced-motion: reduce){
+  .panel,.panel[data-open="true"]{transition:none}
+  .fab,.sw,.nav a{transition:none}
+}
+@media (max-width:300px){
+  .nav{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="rain" aria-hidden="true"></canvas>
+<canvas id="floor" aria-hidden="true"></canvas>
+<canvas id="fx" role="img" aria-label="由光点组成的年份数字，缓缓聚拢"></canvas>
+
+<div class="shell">
+  <div class="topbar">
+    <div>
+      <div class="year" id="yearLabel">2026</div>
+      <div class="state" id="stateText">正在倒数</div>
+    </div>
+    <nav class="nav" aria-label="页面">
+      <a href="./index.html" aria-current="page">跨年</a>
+      <a href="./xmas.html">圣诞树</a>
+    </nav>
+  </div>
+
+  <div></div>
+
+  <div class="base">
+    <div class="clock">
+      <div class="cap">距离新年</div>
+      <div class="countdown" id="cd" aria-live="polite">
+        <span><span id="d">0</span><span class="unit">天</span></span>
+        <span><span id="h">00</span><span class="unit">时</span></span>
+        <span><span id="m">00</span><span class="unit">分</span></span>
+        <span><span id="s">00</span><span class="unit">秒</span></span>
+      </div>
+    </div>
+    <p class="hint">移动指针，光点会躲开<br><b>点击</b> 放一束烟花</p>
+  </div>
+</div>
+
+<button class="fab" id="fab" aria-expanded="false" aria-controls="panel" aria-label="外观设置">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+    <circle cx="12" cy="12" r="3.2"/>
+    <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>
+  </svg>
+</button>
+
+<section class="panel" id="panel" data-open="false" aria-label="外观设置">
+  <h2>外观</h2>
+  <div class="group">
+    <div class="group-label">配色</div>
+    <div class="swatches" id="swatches" role="group" aria-label="配色预设"></div>
+  </div>
+  <div class="group">
+    <div class="row"><label for="hue">色相</label><output id="hueOut">195°</output></div>
+    <input type="range" id="hue" min="0" max="360" step="1" value="195">
+  </div>
+  <div class="group">
+    <div class="row"><label for="size">光点大小</label><output id="sizeOut">2.2</output></div>
+    <input type="range" id="size" min="1" max="4" step="0.1" value="2.2">
+  </div>
+  <div class="group">
+    <div class="row"><label for="density">粒子密度</label><output id="denOut">100%</output></div>
+    <input type="range" id="density" min="0.4" max="1.6" step="0.05" value="1">
+  </div>
+  <button class="btn-ghost" id="reset">恢复默认</button>
+</section>
+
+<noscript><div class="noscript">这个页面靠 canvas 画光点，请开启 JavaScript。</div></noscript>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (s) => document.querySelector(s);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  /* ---------------- 配置 ---------------- */
+  const presets = [
+    { name: '冰蓝', hue: 195, sat: 92 },
+    { name: '极光', hue: 162, sat: 88 },
+    { name: '霓虹', hue: 315, sat: 90 },
+    { name: '焰火', hue: 20, sat: 95 },
+    { name: '月白', hue: 212, sat: 16 }
+  ];
+  const DEFAULTS = { hue: 195, sat: 92, size: 2.2, density: 1, preset: 0 };
+  let cfg = { ...DEFAULTS };
+
+  const KEY = 'ny.prefs.v1';
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && typeof saved === 'object') cfg = { ...cfg, ...saved };
+  } catch (e) { /* 首次访问 */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
+
+  /* ---------------- 画布 ---------------- */
+  const rain = $('#rain'), rainCtx = rain.getContext('2d');
+  const floor = $('#floor'), floorCtx = floor.getContext('2d');
+  const fx = $('#fx'), ctx = fx.getContext('2d');
+
+  let W = innerWidth, H = innerHeight;
+
+  function sizeCanvas(cv, c2d) {
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
+    c2d.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  /* ---------------- 光点 sprite ---------------- */
+  let sprites = [];
+  const SPR_HALF = 16; // CSS px
+
+  function buildSprites() {
+    sprites = [];
+    const S = SPR_HALF * 2;
+    for (let i = -3; i <= 3; i++) {
+      const c = document.createElement('canvas');
+      c.width = c.height = S;
+      const g = c.getContext('2d');
+      const hue = (cfg.hue + i * 5 + 360) % 360;
+      const grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+      grd.addColorStop(0.00, 'hsla(' + hue + ',' + cfg.sat + '%,78%,1)');
+      grd.addColorStop(0.18, 'hsla(' + hue + ',' + cfg.sat + '%,66%,.85)');
+      grd.addColorStop(0.45, 'hsla(' + hue + ',' + cfg.sat + '%,56%,.26)');
+      grd.addColorStop(1.00, 'hsla(' + hue + ',' + cfg.sat + '%,50%,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, S, S);
+      sprites.push(c);
+    }
+  }
+
+  /* ---------------- 点阵目标点 ---------------- */
+  const off = document.createElement('canvas');
+  const offCtx = off.getContext('2d', { willReadFrequently: true });
+  let targets = [];
+  let text = String(nextNewYear().getFullYear());
+
+  function nextNewYear(now = new Date()) {
+    const y = now.getFullYear();
+    const t = new Date(y + 1, 0, 1, 0, 0, 0, 0);
+    return t;
+  }
+
+  function sampleText(str) {
+    off.width = Math.round(W);
+    off.height = Math.round(H);
+    offCtx.setTransform(1, 0, 0, 1, 0, 0);
+    offCtx.clearRect(0, 0, W, H);
+
+    const maxW = W * 0.82;
+    const maxH = H * 0.46;
+    let fs = Math.min(maxW / (str.length * 0.64), maxH);
+    fs = Math.max(40, Math.min(fs, 420));
+    offCtx.font = '900 ' + fs + 'px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+    const w = offCtx.measureText(str).width;
+    if (w > maxW) {
+      fs = fs * (maxW / w);
+      offCtx.font = '900 ' + fs + 'px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+    }
+    offCtx.textAlign = 'center';
+    offCtx.textBaseline = 'middle';
+    offCtx.fillStyle = '#fff';
+    offCtx.fillText(str, W / 2, H * 0.44, maxW);
+
+    const data = offCtx.getImageData(0, 0, off.width, off.height).data;
+    const step = Math.max(4, Math.round(Math.min(W, H) / 104));
+    const pts = [];
+    for (let y = 0; y < off.height; y += step) {
+      for (let x = 0; x < off.width; x += step) {
+        if (data[(y * off.width + x) * 4 + 3] > 140) {
+          pts.push([x + (Math.random() - 0.5) * step * 0.7, y + (Math.random() - 0.5) * step * 0.7]);
+        }
+      }
+    }
+    // 洗牌，避免汇聚时成行推进
+    for (let i = pts.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const t = pts[i]; pts[i] = pts[j]; pts[j] = t;
+    }
+    return pts;
+  }
+
+  /* ---------------- 粒子 ---------------- */
+  let particles = [];
+  const MAX_PARTICLES = 7000;
+
+  function syncParticles(instant) {
+    targets = sampleText(text);
+    const want = Math.min(MAX_PARTICLES, Math.round(targets.length * cfg.density));
+    const pool = [];
+    for (let i = 0; i < want; i++) {
+      const t = targets[i % targets.length];
+      const p = particles[i] || newParticle(t[0], t[1]);
+      p.tx = t[0]; p.ty = t[1];
+      if (instant) { p.x = p.tx; p.y = p.ty; p.vx = 0; p.vy = 0; }
+      pool.push(p);
+    }
+    particles = pool;
+  }
+
+  function newParticle(tx, ty) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 26 + Math.random() * 150;
+    return {
+      x: tx + Math.cos(a) * r,
+      y: ty + Math.sin(a) * r,
+      vx: 0, vy: 0, tx: tx, ty: ty,
+      ph: Math.random() * Math.PI * 2,
+      si: (Math.random() * 7) | 0,
+      sz: 0.7 + Math.random() * 0.6
+    };
+  }
+
+  /* ---------------- 数字雨 ---------------- */
+  const GLYPHS = '012345678920262027×+·♪♥';
+  let cols = [];
+
+  function resetRain() {
+    const gap = 34;
+    const n = Math.ceil(W / gap);
+    cols = [];
+    for (let i = 0; i < n; i++) {
+      cols.push({
+        x: i * gap + gap / 2,
+        y: Math.random() * H,
+        v: 26 + Math.random() * 90,
+        chars: Array.from({ length: 4 }, () => GLYPHS[(Math.random() * GLYPHS.length) | 0]),
+        a: 0.02 + Math.random() * 0.05
+      });
+    }
+  }
+
+  function drawRain(dt) {
+    rainCtx.globalCompositeOperation = 'source-over';
+    rainCtx.fillStyle = 'rgba(5,7,13,0.20)';
+    rainCtx.fillRect(0, 0, W, H);
+    rainCtx.globalCompositeOperation = 'lighter';
+    rainCtx.font = '600 11px ui-monospace,Consolas,monospace';
+    rainCtx.textAlign = 'center';
+    const hue = cfg.hue;
+    for (const c of cols) {
+      if (!reduceMotion) c.y += c.v * dt;
+      if (c.y - c.chars.length * 14 > H) {
+        c.y = -20; c.v = 26 + Math.random() * 90;
+        c.a = 0.02 + Math.random() * 0.05;
+        c.chars = c.chars.map(() => GLYPHS[(Math.random() * GLYPHS.length) | 0]);
+      }
+      if (Math.random() < 0.02) c.chars[(Math.random() * c.chars.length) | 0] = GLYPHS[(Math.random() * GLYPHS.length) | 0];
+      for (let k = 0; k < c.chars.length; k++) {
+        const a = c.a * (1 - k / c.chars.length);
+        if (a <= 0.012) continue;
+        rainCtx.fillStyle = 'hsla(' + hue + ',' + cfg.sat + '%,62%,' + a.toFixed(3) + ')';
+        rainCtx.fillText(c.chars[k], c.x, c.y - k * 14);
+      }
+      rainCtx.fillStyle = 'hsla(' + hue + ',' + cfg.sat + '%,80%,' + (c.a * 1.5).toFixed(3) + ')';
+      rainCtx.fillText(c.chars[0], c.x, c.y);
+    }
+  }
+
+  /* ---------------- 透视地面 ---------------- */
+  let floorT = 0;
+
+  function drawFloor(dt) {
+    floorCtx.clearRect(0, 0, W, H);
+    const horizon = H * 0.62;
+    const rows = 26, colsN = 46;
+    floorCtx.globalCompositeOperation = 'lighter';
+    if (!reduceMotion) floorT += dt * 0.55;
+    for (let r = 0; r < rows; r++) {
+      const z = ((r + (floorT % 1)) / rows);
+      const persp = z * z;
+      const y = horizon + (H - horizon) * persp;
+      const spread = 0.12 + persp * 1.5;
+      const size = 0.6 + persp * 1.5;
+      for (let c = 0; c < colsN; c++) {
+        const nx = (c / (colsN - 1) - 0.5) * 2;
+        const x = W / 2 + nx * W * 0.62 * spread;
+        if (x < -20 || x > W + 20) continue;
+        const tw = 0.55 + 0.45 * Math.sin(floorT * 1.6 + r * 0.5 + c * 0.22);
+        const alpha = (0.22 + persp * 0.72) * (0.55 + tw * 0.45);
+        floorCtx.fillStyle = 'hsla(' + cfg.hue + ',' + cfg.sat + '%,64%,' + (alpha * tw).toFixed(3) + ')';
+        floorCtx.fillRect(x, y, size, size);
+      }
+    }
+  }
+
+  /* ---------------- 烟花 ---------------- */
+  let sparks = [];
+
+  function burst(x, y, power) {
+    const n = reduceMotion ? 26 : 64;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (0.6 + Math.random() * 2.6) * (power || 1) * 60;
+      sparks.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 1,
+        decay: 0.6 + Math.random() * 0.5,
+        si: (Math.random() * 7) | 0,
+        sz: 0.5 + Math.random() * 0.5
+      });
+    }
+    if (sparks.length > 1400) sparks.splice(0, sparks.length - 1400);
+  }
+
+  function updateSparks(dt) {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy += 220 * dt;
+      s.vx *= (1 - 0.9 * dt);
+      s.vy *= (1 - 0.9 * dt);
+      s.life -= s.decay * dt;
+      if (s.life <= 0) sparks.splice(i, 1);
+    }
+  }
+
+  /* ---------------- 主循环 ---------------- */
+  let last = performance.now();
+  let clockAcc = 0;
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const t = now / 1000;
+
+    drawRain(dt);
+    drawFloor(dt);
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const p of particles) {
+      const dx = p.tx - p.x, dy = p.ty - p.y;
+      p.vx = (p.vx + dx * 0.055) * 0.86;
+      p.vy = (p.vy + dy * 0.055) * 0.86;
+      p.x += p.vx;
+      p.y += p.vy;
+
+      const wob = reduceMotion ? 0 : 1.1;
+      const x = p.x + Math.sin(t * 1.1 + p.ph) * wob;
+      const y = p.y + Math.cos(t * 0.9 + p.ph * 1.3) * wob;
+      const s = cfg.size * p.sz * 1.25;
+      const a = 0.74 + 0.26 * Math.sin(t * 1.6 + p.ph * 2);
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.drawImage(sprites[p.si], x - s, y - s, s * 2, s * 2);
+    }
+
+    updateSparks(dt);
+    for (const s of sparks) {
+      const sz = cfg.size * s.sz * 3.4;
+      ctx.globalAlpha = Math.max(0, Math.min(1, s.life));
+      ctx.drawImage(sprites[s.si], s.x - sz, s.y - sz, sz * 2, sz * 2);
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    clockAcc += dt;
+    if (clockAcc > 0.25) { clockAcc = 0; tick(); }
+
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- 倒计时 ---------------- */
+  const elD = $('#d'), elH = $('#h'), elM = $('#m'), elS = $('#s');
+  const elState = $('#stateText'), elYear = $('#yearLabel');
+  let celebrateUntil = 0;
+  let lastSecond = -1;
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function tick() {
+    const now = new Date();
+    const target = nextNewYear(now);
+    const diff = target - now;
+
+    if (diff <= 0) return;
+
+    const total = Math.floor(diff / 1000);
+    if (total === lastSecond) return;
+    lastSecond = total;
+
+    elD.textContent = Math.floor(total / 86400);
+    elH.textContent = pad(Math.floor(total % 86400 / 3600));
+    elM.textContent = pad(Math.floor(total % 3600 / 60));
+    elS.textContent = pad(total % 60);
+
+    elYear.textContent = now.getFullYear() + ' → ' + target.getFullYear();
+    elState.textContent = '正在倒数 · 距离 ' + target.getFullYear();
+
+    // 跨年瞬间：剩最后一分钟开始零星烟花，归零后连放
+    if (total <= 60 && total > 0 && Math.random() < 0.35) {
+      burst(W * (0.2 + Math.random() * 0.6), H * (0.15 + Math.random() * 0.3), 0.8);
+    }
+    if (total === 0) {
+      text = '新年快乐';
+      celebrateUntil = performance.now() + 9000;
+      setParticles();
+      for (let i = 0; i < 8; i++) setTimeout(() => burst(W * (0.1 + Math.random() * 0.8), H * (0.1 + Math.random() * 0.45), 1.1), i * 180);
+    }
+    if (celebrateUntil && performance.now() > celebrateUntil) {
+      celebrateUntil = 0;
+      text = String(nextNewYear().getFullYear());
+      setParticles();
+    }
+  }
+
+  /* ---------------- 交互 ---------------- */
+  let pointer = { x: -9999, y: -9999, active: false };
+
+  function applyRepel() {
+    if (!pointer.active || reduceMotion) return;
+    const R = 96, R2 = R * R;
+    for (const p of particles) {
+      const dx = p.x - pointer.x, dy = p.y - pointer.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < R2 && d2 > 1) {
+        const d = Math.sqrt(d2);
+        const f = (1 - d / R) * 2.6;
+        p.vx += (dx / d) * f;
+        p.vy += (dy / d) * f;
+      }
+    }
+  }
+
+  addEventListener('pointermove', (e) => {
+    pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true;
+  }, { passive: true });
+  addEventListener('pointerleave', () => { pointer.active = false; });
+  addEventListener('pointerdown', (e) => {
+    if (e.target instanceof Element && e.target.closest('button, a, input, .panel')) return;
+    pointer.x = e.clientX; pointer.y = e.clientY;
+    burst(e.clientX, e.clientY, 1);
+  }, { passive: true });
+
+  /* ---------------- 面板 ---------------- */
+  const fab = $('#fab'), panel = $('#panel');
+  function setPanel(open) {
+    panel.dataset.open = open ? 'true' : 'false';
+    fab.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  fab.addEventListener('click', () => setPanel(panel.dataset.open !== 'true'));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') setPanel(false); });
+  addEventListener('pointerdown', (e) => {
+    if (panel.dataset.open === 'true' && !e.target.closest('.panel, .fab')) setPanel(false);
+  }, { passive: true });
+
+  /* 配色 */
+  const swWrap = $('#swatches');
+  presets.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'sw';
+    b.type = 'button';
+    b.title = p.name;
+    b.setAttribute('aria-label', p.name);
+    b.style.background = 'linear-gradient(135deg, hsl(' + p.hue + ',' + p.sat + '%,66%), hsl(' + p.hue + ',' + p.sat + '%,42%))';
+    b.dataset.i = i;
+    b.addEventListener('click', () => {
+      cfg.hue = p.hue; cfg.sat = p.sat; cfg.preset = i;
+      applyCfg(true);
+    });
+    swWrap.appendChild(b);
+  });
+
+  const hueEl = $('#hue'), hueOut = $('#hueOut');
+  const sizeEl = $('#size'), sizeOut = $('#sizeOut');
+  const denEl = $('#density'), denOut = $('#denOut');
+
+  function syncSwatches() {
+    [...swWrap.children].forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.i) === cfg.preset));
+    });
+  }
+
+  function applyCfg(rebuild) {
+    hueEl.value = cfg.hue; hueOut.textContent = cfg.hue + '°';
+    sizeEl.value = cfg.size; sizeOut.textContent = cfg.size.toFixed(1);
+    denEl.value = cfg.density; denOut.textContent = Math.round(cfg.density * 100) + '%';
+    syncSwatches();
+    buildSprites();
+    if (rebuild) setParticles();
+    save();
+  }
+
+  hueEl.addEventListener('input', () => {
+    cfg.hue = Number(hueEl.value);
+    cfg.preset = -1;
+    applyCfg(false);
+  });
+  sizeEl.addEventListener('input', () => { cfg.size = Number(sizeEl.value); applyCfg(false); });
+  denEl.addEventListener('input', () => { cfg.density = Number(denEl.value); applyCfg(true); });
+  $('#reset').addEventListener('click', () => { cfg = { ...DEFAULTS }; applyCfg(true); });
+
+  function setParticles(instant) {
+    syncParticles(instant === undefined ? reduceMotion : instant);
+  }
+
+  /* ---------------- 尺寸变化 ---------------- */
+  let resizeTimer = 0;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      W = innerWidth; H = innerHeight;
+      sizeCanvas(rain, rainCtx); sizeCanvas(floor, floorCtx); sizeCanvas(fx, ctx);
+      resetRain();
+      setParticles();
+    }, 160);
+  });
+
+  /* ---------------- 启动 ---------------- */
+  function boot() {
+    W = innerWidth; H = innerHeight;
+    sizeCanvas(rain, rainCtx); sizeCanvas(floor, floorCtx); sizeCanvas(fx, ctx);
+    buildSprites();
+    resetRain();
+    tick();
+    setParticles(true);
+    if (reduceMotion) { /* 静态呈现：粒子直接落位 */ }
+    requestAnimationFrame((n) => { last = n; frame(n); });
+
+    // 每帧斥力（节流到 30fps 级别，靠 frame 内调用更简单）
+    setInterval(applyRepel, 33);
+  }
+
+  boot();
+  window.__dbg = () => ({
+    w: W, h: H, dpr: DPR,
+    particles: particles.length, targets: targets.length, sprites: sprites.length, sparks: sparks.length,
+    first: particles[0] ? [Math.round(particles[0].x), Math.round(particles[0].y), Math.round(particles[0].tx), Math.round(particles[0].ty)] : null,
+    fw: fx.width, fh: fx.height
+  });
+  if (/(\?|&)panel\b/.test(location.search)) setPanel(true);
+  if (/(\?|&)dbg\b/.test(location.search)) {
+    setTimeout(() => {
+      const nav = document.querySelector('.nav').getBoundingClientRect();
+      const shell = document.querySelector('.shell').getBoundingClientRect();
+      document.title = 'w=' + innerWidth + ' sw=' + document.documentElement.scrollWidth +
+        ' shell=' + Math.round(shell.width) + ' nav=' + Math.round(nav.left) + '..' + Math.round(nav.right) +
+        ' parts=' + particles.length + ' targets=' + targets.length;
+    }, 800);
+  }
+})();
+</script>
+</body>
+</html>
