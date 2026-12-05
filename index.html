@@ -75,6 +75,10 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .base{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-right:72px}
 .clock{display:flex;flex-direction:column;gap:8px}
 .clock .cap{font-size:11px;letter-spacing:.22em;color:var(--ink-3);text-transform:uppercase;font-weight:600}
+.clock .countdown{transition:opacity var(--out) var(--ease),transform var(--out) var(--ease)}
+.clock[data-celebrate="true"] .countdown{opacity:0;transform:translateY(4px)}
+.clock .cap{transition:opacity var(--out) var(--ease)}
+.clock[data-celebrate="true"] .cap{opacity:0}
 .countdown{
   display:flex;align-items:baseline;gap:10px;
   font-size:20px;line-height:1.2;font-weight:600;
@@ -178,7 +182,7 @@ input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4
   .panel{right:calc(16px + env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));padding:14px}
 }
 @media (prefers-reduced-motion: reduce){
-  .panel,.panel[data-open="true"]{transition:none}
+  .panel,.panel[data-open="true"],.clock .countdown{transition:none}
   .fab,.sw,.nav a{transition:none}
 }
 @media (max-width:300px){
@@ -345,7 +349,7 @@ input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4
     offCtx.fillText(str, W / 2, H * 0.44, maxW);
 
     const data = offCtx.getImageData(0, 0, off.width, off.height).data;
-    const step = Math.max(4, Math.round(Math.min(W, H) / 104));
+    const step = Math.max(3.5, Math.min(9, Math.round(fs / 46)));
     const pts = [];
     for (let y = 0; y < off.height; y += step) {
       for (let x = 0; x < off.width; x += step) {
@@ -573,7 +577,9 @@ input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4
     elS.textContent = pad(total % 60);
 
     elYear.textContent = now.getFullYear() + ' → ' + target.getFullYear();
-    elState.textContent = '正在倒数 · 距离 ' + target.getFullYear();
+    const celebrating = celebrateUntil > 0 && performance.now() < celebrateUntil;
+    elState.textContent = celebrating ? '新年快乐 · ' + now.getFullYear() : '正在倒数 · 距离 ' + target.getFullYear();
+    document.querySelector('.clock').dataset.celebrate = celebrating ? 'true' : 'false';
 
     // 跨年瞬间：剩最后一分钟开始零星烟花，归零后连放
     if (total <= 60 && total > 0 && Math.random() < 0.35) {
@@ -702,7 +708,6 @@ input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4
     resetRain();
     tick();
     setParticles(true);
-    if (reduceMotion) { /* 静态呈现：粒子直接落位 */ }
     requestAnimationFrame((n) => { last = n; frame(n); });
 
     // 每帧斥力（节流到 30fps 级别，靠 frame 内调用更简单）
